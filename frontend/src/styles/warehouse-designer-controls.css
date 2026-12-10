@@ -120,6 +120,28 @@
 .designer-workspace .designer-depth-toggle small {
   color: var(--slate-650);
 }
+.designer-cold-block {
+  margin-top: 22px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+}
+.designer-cold-block .designer-cold-toggle {
+  margin-top: 0;
+  border-color: #7dd3fc;
+  background: white;
+}
+.designer-cold-block .designer-dimensions {
+  margin-top: 16px;
+}
+.designer-climate-tabs {
+  display: flex;
+  align-items: center;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--slate-150);
+  background: color-mix(in srgb, #f0f9ff 60%, white);
+}
 .designer-capacity {
   margin-top: 18px;
   padding: 16px;

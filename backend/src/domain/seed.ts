@@ -1,13 +1,32 @@
 import { locations } from './warehouse.js';
 import type { AppState } from './types.js';
 import { DEFAULT_WAREHOUSE_ID } from './warehouse-admin.service.js';
-import { DEFAULT_LAYOUT, toDelanteraLocId } from './warehouse-layout.js';
+import {
+  DEFAULT_LAYOUT,
+  buildWarehouseGeometry,
+  normalizeLayout,
+  toDelanteraLocId,
+} from './warehouse-layout.js';
 import { defaultFamilies } from './families.service.js';
 import { defaultVehicles } from './fleet.service.js';
 import { DEFAULT_BUNDLES } from './bundles.service.js';
 import { linkOpeningReceipts } from './opening-stock.js';
 
-const QUITO_LAYOUT = { ...DEFAULT_LAYOUT, depthFaces: 2 as const };
+/** Cámara fría demo: 2 racks (G–H) con doble profundidad. */
+const QUITO_COLD = {
+  enabled: true,
+  rackCount: 2,
+  levels: 3,
+  positionsPerLevel: 4,
+  capacityPerCell: 40,
+  depthFaces: 2 as const,
+};
+
+const QUITO_LAYOUT = {
+  ...DEFAULT_LAYOUT,
+  depthFaces: 2 as const,
+  cold: { ...QUITO_COLD },
+};
 
 /** Pedidos entregados históricos para alimentar la previsión adaptativa. */
 function buildDemandHistory(): AppState['orders'] {
@@ -81,8 +100,8 @@ export function seed(): AppState {
       address: 'Av. Galo Plaza Lasso, Quito',
       status: 'Operativa',
       racks: QUITO_LAYOUT.rackCount,
-      layout: { ...QUITO_LAYOUT },
-      notes: 'Layout 3D con doble profundidad (144 posiciones).',
+      layout: { ...QUITO_LAYOUT, cold: { ...QUITO_COLD } },
+      notes: 'Layout 3D con doble profundidad y cámara fría (ambiente + racks G–H).',
     },
     {
       id: 'WH-GYQ-01',
@@ -122,6 +141,7 @@ export function seed(): AppState {
       ['P052', 'Guantes de nitrilo · caja', 'Hospitalaria', 'Higiene Pro', 7.5, 12, 0.5, 2],
       ['P061', 'Detergente industrial 5 kg', 'Industrial', 'Limpieza Total', 14.9, 20, 5, 7],
       ['P078', 'Fundas de basura · paquete', 'Institucional', 'EcoSuministros', 3.8, 20, 1, 3],
+      ['P090', 'Enzimas de limpieza refrigeradas 1 L', 'Hospitalaria', 'Higiene Pro', 9.4, 10, 1.05, 1.2],
     ] as const
   ).map(([id, name, category, supplier, price, min, weight, volume]) => ({
     id,
@@ -135,6 +155,8 @@ export function seed(): AppState {
     volume,
     kind: 'finished' as const,
     fragile: category === 'Hospitalaria',
+    requiresCold: id === 'P090',
+    perishable: id === 'P090',
     components: [] as { productId: string; qty: number }[],
   }));
 
@@ -233,6 +255,23 @@ export function seed(): AppState {
     warehouseId: DEFAULT_WAREHOUSE_ID,
     receivedAt: '2026-01-15',
   });
+
+  // Stock demo en cámara fría (racks G–H del layout Quito).
+  const coldLocs = buildWarehouseGeometry(normalizeLayout(QUITO_LAYOUT)).locations.filter(
+    (l) => l.climate === 'cold' && l.face !== 'T',
+  );
+  for (const [i, loc] of coldLocs.slice(0, 4).entries()) {
+    lots.push({
+      id: `lot-cold-${i}`,
+      productId: 'P090',
+      loc: loc.id,
+      qty: 10 + i * 3,
+      batch: `FRIO-26${String(i + 1).padStart(2, '0')}`,
+      expiry: '2026-12-28',
+      warehouseId: DEFAULT_WAREHOUSE_ID,
+      receivedAt: `2026-03-${String(5 + i).padStart(2, '0')}`,
+    });
+  }
 
   // Stock bajo a propósito en algunos insumos para demostrar alertas padre→hijo
   const rawStock: Array<[string, number]> = [

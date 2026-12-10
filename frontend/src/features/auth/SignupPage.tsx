@@ -61,9 +61,7 @@ export function SignupPage() {
       <aside className="login-aside">
         <div className="login-brand">
           <Logo />
-          <span>
-            OPTI<span>CLEAN</span> <em>AI</em>
-          </span>
+          <span>AIBox</span>
         </div>
         <motion.div variants={stagger} initial="hidden" animate="show">
           <motion.p className="eyebrow" variants={fadeUp}>
@@ -79,7 +77,7 @@ export function SignupPage() {
             catálogo.
           </motion.p>
         </motion.div>
-        <p className="login-foot">innovamf.com · OPTICLEAN</p>
+        <p className="login-foot">AIBox · Operación conectada</p>
       </aside>
 
       <div className="login-panel">

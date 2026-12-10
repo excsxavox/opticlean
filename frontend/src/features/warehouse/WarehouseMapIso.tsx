@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react';
-import type { AppState, Location, WarehouseLayout } from '../../shared/types';
+import type { AppState, ClimateZone, Location, WarehouseLayout } from '../../shared/types';
 import { qtyAt, scopedLots } from '../../shared/lib/inventory';
 import { locationsForRack } from '../../shared/lib/warehouseLayout';
-import { rackPositions } from '../../shared/lib/rackPositioning';
+import { normalizeRackPositions, rackPositions } from '../../shared/lib/rackPositioning';
 import { isoProject, polygonPoints, type IsoRack } from './iso';
 
 type Props = {
   state: AppState;
   racks: IsoRack[];
   layout: WarehouseLayout;
+  climate?: ClimateZone;
   locations: Location[];
   selectedLoc: string;
   level: string;
@@ -68,6 +69,7 @@ export function WarehouseMapIso({
   state,
   racks,
   layout,
+  climate = 'ambient',
   locations,
   selectedLoc,
   level,
@@ -89,19 +91,31 @@ export function WarehouseMapIso({
     .map((lot) => lot.loc));
   const matchesLoc = (id: string) => Boolean(query) &&
     (id.toLowerCase().includes(query) || matchingStock.has(id));
+  const isCold = climate === 'cold';
 
   const cellColor = (id: string) => {
     const q = qtyAt(state, id);
-    if (id === selectedLoc) return '#1795f5';
+    if (id === selectedLoc) return isCold ? '#0ea5e9' : '#1795f5';
     if (query && !matchesLoc(id)) return q ? '#e6edf3' : '#f4f7fa';
     if (pickLocs.has(id) || matchesLoc(id)) return '#64c6b5';
+    if (isCold) return q ? (q > 44 ? '#7dd3fc' : '#bae6fd') : '#f0f9ff';
     return q ? (q > 44 ? '#89b9dc' : '#bed8eb') : '#f6f9fc';
   };
 
   // Keep each position readable and preserve the aisle as racks become wider.
   const rackWidth = Math.max(3, layout.positionsPerLevel * 0.72);
   const rackDepth = layout.depthFaces === 2 ? 1.05 : 0.9;
-  const positions = rackPositions(layout);
+  const positions =
+    isCold
+      ? (() => {
+          const local = normalizeRackPositions(racks.length, undefined);
+          return racks.map((rack, index) => ({
+            rackId: rack.id,
+            column: local[index]?.column ?? index % 2,
+            row: local[index]?.row ?? Math.floor(index / 2),
+          }));
+        })()
+      : rackPositions(layout);
   const columns = Math.max(1, ...positions.map((position) => position.column + 1));
   const positionedRacks = racks.map((rack, index) => {
     const position = positions.find((entry) => entry.rackId === rack.id) ?? positions[index];
@@ -132,36 +146,83 @@ export function WarehouseMapIso({
   const sortedRacks = [...positionedRacks].sort((a, b) => depthOrder(a) - depthOrder(b));
 
   return (
-    <svg viewBox={`${minX} ${minY} ${viewWidth} ${viewHeight}`} role="group" aria-label="Bodega 3D isométrica">
+    <svg
+      viewBox={`${minX} ${minY} ${viewWidth} ${viewHeight}`}
+      role="group"
+      aria-label={isCold ? 'Cámara fría 3D isométrica' : 'Bodega 3D isométrica'}
+    >
       <g transform={`translate(${centerX * (1 - zoom)} ${centerY * (1 - zoom)}) scale(${zoom})`}>
-        <Poly yaw={yaw} corners={[[0, 0], [floorWidth, 0], [floorWidth, 0, 0.34], [0, 0, 0.34]]} fill="#e4edf4" stroke="#cfdeea" />
-        <Poly yaw={yaw} corners={[[0, 0], [0, floorDepth], [0, floorDepth, 0.34], [0, 0, 0.34]]} fill="#e8f0f6" stroke="#cfdeea" />
-        <Poly yaw={yaw} corners={[[0, 0], [floorWidth, 0], [floorWidth, floorDepth], [0, floorDepth]]} fill="#f0f5f9" stroke="#d3e1eb" />
+        <Poly
+          yaw={yaw}
+          corners={[[0, 0], [floorWidth, 0], [floorWidth, 0, 0.34], [0, 0, 0.34]]}
+          fill={isCold ? '#dbeafe' : '#e4edf4'}
+          stroke={isCold ? '#93c5fd' : '#cfdeea'}
+        />
+        <Poly
+          yaw={yaw}
+          corners={[[0, 0], [0, floorDepth], [0, floorDepth, 0.34], [0, 0, 0.34]]}
+          fill={isCold ? '#eff6ff' : '#e8f0f6'}
+          stroke={isCold ? '#93c5fd' : '#cfdeea'}
+        />
+        <Poly
+          yaw={yaw}
+          corners={[[0, 0], [floorWidth, 0], [floorWidth, floorDepth], [0, floorDepth]]}
+          fill={isCold ? '#f0f9ff' : '#f0f5f9'}
+          stroke={isCold ? '#bae6fd' : '#d3e1eb'}
+        />
         {Array.from({ length: Math.floor(floorWidth) + 1 }, (_, i) => {
           const a = isoProject(i, 0, 0, yaw);
           const b = isoProject(i, floorDepth, 0, yaw);
-          return <path key={`gx-${i}`} d={`M${a.join(',')}L${b.join(',')}`} stroke="#e1eaf1" strokeWidth={0.55} />;
+          return (
+            <path
+              key={`gx-${i}`}
+              d={`M${a.join(',')}L${b.join(',')}`}
+              stroke={isCold ? '#e0f2fe' : '#e1eaf1'}
+              strokeWidth={0.55}
+            />
+          );
         })}
         {Array.from({ length: Math.floor(floorDepth) + 1 }, (_, i) => {
           const a = isoProject(0, i, 0, yaw);
           const b = isoProject(floorWidth, i, 0, yaw);
-          return <path key={`gy-${i}`} d={`M${a.join(',')}L${b.join(',')}`} stroke="#e1eaf1" strokeWidth={0.55} />;
+          return (
+            <path
+              key={`gy-${i}`}
+              d={`M${a.join(',')}L${b.join(',')}`}
+              stroke={isCold ? '#e0f2fe' : '#e1eaf1'}
+              strokeWidth={0.55}
+            />
+          );
         })}
-        {columns > 1 ? <path
-          d={`M${isoProject(aisleX, 0.4, 0, yaw).join(',')}L${isoProject(aisleX, receptionY, 0, yaw).join(',')}`}
-          stroke="#d9e7f0"
-          strokeWidth={14}
-          opacity={0.65}
-        /> : null}
-        {dest ? <path
-          d={`M${isoProject(aisleX, receptionY + 0.35, 0, yaw).join(',')}L${isoProject(aisleX, dest.y + rackDepth + 0.25, 0, yaw).join(',')}L${isoProject(dest.x + rackWidth / 2, dest.y + rackDepth + 0.25, 0, yaw).join(',')}`}
-          fill="none"
-          stroke="#35acdd"
-          strokeWidth={2.3}
-          strokeDasharray="5 4"
-          opacity={0.75}
-        /> : null}
-        <Poly yaw={yaw} corners={[[aisleX - 1.1, receptionY], [aisleX + 1.1, receptionY], [aisleX + 1.1, receptionY + 0.95], [aisleX - 1.1, receptionY + 0.95]]} fill="#dcedf9" stroke="#a4cce8" />
+        {columns > 1 ? (
+          <path
+            d={`M${isoProject(aisleX, 0.4, 0, yaw).join(',')}L${isoProject(aisleX, receptionY, 0, yaw).join(',')}`}
+            stroke={isCold ? '#e0f2fe' : '#d9e7f0'}
+            strokeWidth={14}
+            opacity={0.65}
+          />
+        ) : null}
+        {dest ? (
+          <path
+            d={`M${isoProject(aisleX, receptionY + 0.35, 0, yaw).join(',')}L${isoProject(aisleX, dest.y + rackDepth + 0.25, 0, yaw).join(',')}L${isoProject(dest.x + rackWidth / 2, dest.y + rackDepth + 0.25, 0, yaw).join(',')}`}
+            fill="none"
+            stroke={isCold ? '#38bdf8' : '#35acdd'}
+            strokeWidth={2.3}
+            strokeDasharray="5 4"
+            opacity={0.75}
+          />
+        ) : null}
+        <Poly
+          yaw={yaw}
+          corners={[
+            [aisleX - 1.1, receptionY],
+            [aisleX + 1.1, receptionY],
+            [aisleX + 1.1, receptionY + 0.95],
+            [aisleX - 1.1, receptionY + 0.95],
+          ]}
+          fill={isCold ? '#e0f2fe' : '#dcedf9'}
+          stroke={isCold ? '#7dd3fc' : '#a4cce8'}
+        />
         {sortedRacks.map((r) => (
           <RackIso
             key={r.id}
@@ -176,15 +237,24 @@ export function WarehouseMapIso({
             qtyAt={(id) => qtyAt(state, id)}
             onSelect={onSelect}
             onSelectRack={onSelectRack}
+            cold={isCold}
           />
         ))}
-        <text x={label[0]} y={label[1] + 11} textAnchor="middle" fill="#83a2bb" fontSize={9} letterSpacing={1.2}>
-          RECEPCIÓN / DESPACHO
+        <text
+          x={label[0]}
+          y={label[1] + 11}
+          textAnchor="middle"
+          fill={isCold ? '#0284c7' : '#83a2bb'}
+          fontSize={9}
+          letterSpacing={1.2}
+          fontWeight={isCold ? 700 : 400}
+        >
+          {isCold ? 'CÁMARA FRÍA' : 'RECEPCIÓN / DESPACHO'}
         </text>
         <path
           d={`M${arrowPt[0] - 7},${arrowPt[1] + 2}h14m-5-4 5 4-5 4`}
           fill="none"
-          stroke="#7eafd1"
+          stroke={isCold ? '#38bdf8' : '#7eafd1'}
           strokeWidth={1.5}
         />
       </g>
@@ -204,6 +274,7 @@ function RackIso({
   qtyAt,
   onSelect,
   onSelectRack,
+  cold = false,
 }: {
   rack: IsoRack;
   rackWidth: number;
@@ -216,6 +287,7 @@ function RackIso({
   qtyAt: (id: string) => number;
   onSelect: (loc: string) => void;
   onSelectRack: (rack: string) => void;
+  cold?: boolean;
 }) {
   const w = rackWidth;
   const d = layout.depthFaces === 2 ? 1.05 : 0.9;
@@ -339,7 +411,9 @@ function RackIso({
   }
 
   const label = isoProject(x + w / 2, y + d, h + 0.06, yaw);
-  const rackSelected = selectedLoc[0] === r.id;
+  const rackSelected = selectedLoc.split('-')[0] === r.id;
+  const frameFill = cold ? '#dbeafe' : '#d4e1eb';
+  const frameStroke = cold ? '#7dd3fc' : '#93afc5';
 
   return (
     <g>
@@ -351,7 +425,7 @@ function RackIso({
           [x + w + 0.32, y + d + 0.25],
           [x - 0.06, y + d + 0.25],
         ]}
-        fill="#d5e0e85c"
+        fill={cold ? '#bae6fd55' : '#d5e0e85c'}
         stroke="none"
       />
       <Poly
@@ -362,8 +436,8 @@ function RackIso({
           [x + w, y + d, h],
           [x + w, y, h],
         ]}
-        fill="#d4e1eb"
-        stroke="#93afc5"
+        fill={frameFill}
+        stroke={frameStroke}
       />
       <Poly
         yaw={yaw}
@@ -414,13 +488,13 @@ function RackIso({
         }}
       >
         <rect
-          x={label[0] - 20}
+          x={label[0] - 22}
           y={label[1] - 18}
-          width={40}
+          width={44}
           height={18}
           rx={4}
-          fill={rackSelected ? '#1688ea' : '#fff'}
-          stroke={rackSelected ? '#1688ea' : '#cbddea'}
+          fill={rackSelected ? (cold ? '#0284c7' : '#1688ea') : '#fff'}
+          stroke={rackSelected ? (cold ? '#0284c7' : '#1688ea') : cold ? '#7dd3fc' : '#cbddea'}
         />
         <text
           x={label[0]}
@@ -428,7 +502,7 @@ function RackIso({
           textAnchor="middle"
           fontSize={8}
           fontWeight={600}
-          fill={rackSelected ? 'white' : '#6a8ca8'}
+          fill={rackSelected ? 'white' : cold ? '#0369a1' : '#6a8ca8'}
         >
           RACK {r.id}
         </text>

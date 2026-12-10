@@ -41,12 +41,10 @@ export function ResetPasswordPage() {
       <aside className="login-aside">
         <div className="login-brand">
           <Logo />
-          <span>
-            OPTI<span>CLEAN</span> <em>AI</em>
-          </span>
+          <span>AIBox</span>
         </div>
         <p className="login-lead">Elige una contraseña nueva para tu cuenta.</p>
-        <p className="login-foot">innovamf.com · Auth</p>
+        <p className="login-foot">AIBox · Auth</p>
       </aside>
       <div className="login-panel">
         <motion.form

@@ -49,10 +49,14 @@ export function Icon({ name, className = '' }: { name: string; className?: strin
 
 export function Logo() {
   return (
-    <svg className="brand-logo" viewBox="0 0 38 42" aria-hidden>
-      <path d="M19 2 35 11v20L19 40 3 31V11Z" fill="none" stroke="#24b5ec" strokeWidth="3" />
-      <path d="m19 11 8 5v10l-8 5-8-5V16Z" fill="none" stroke="#69cefa" strokeWidth="1.7" />
-      <path d="m11 16 8 5 8-5M19 21v10" fill="none" stroke="#69cefa" strokeWidth="1.7" />
-    </svg>
+    <img
+      className="brand-logo"
+      src="/brand/aibox-mark.png"
+      alt=""
+      width={32}
+      height={32}
+      decoding="async"
+      aria-hidden
+    />
   );
 }

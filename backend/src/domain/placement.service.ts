@@ -96,6 +96,11 @@ export function suggestPlacement(
       // Cara delantera un poco preferida para acceso
       if (l.face === 'D' || !l.face) score += 4;
 
+      if (p.requiresCold && (l.climate ?? 'ambient') === 'cold') {
+        score += 80;
+        reasons.push('Cámara fría');
+      }
+
       return {
         ...l,
         score,

@@ -81,18 +81,18 @@
   letter-spacing: -0.4px;
   white-space: nowrap;
 }
-.brand svg {
-  width: 28px;
-  height: 31px;
+.brand svg,
+.brand .brand-logo {
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
+  object-fit: cover;
+  display: block;
+  border-radius: 8px;
 }
-.brand-text span {
-  font-weight: var(--weight-medium);
-}
-.brand-text em {
-  font-style: normal;
-  color: var(--cyan-500);
+.brand-text {
   font-weight: var(--weight-semibold);
+  letter-spacing: -0.3px;
 }
 
 .sidebar-scroll {

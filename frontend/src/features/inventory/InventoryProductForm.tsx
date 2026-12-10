@@ -110,6 +110,7 @@ export function InventoryProductForm({
   const [requiresSanitary, setRequiresSanitary] = useState(!!product?.requiresSanitary);
   const [familyId, setFamilyId] = useState(product?.familyId ?? '');
   const [fragile, setFragile] = useState(!!product?.fragile);
+  const [requiresCold, setRequiresCold] = useState(!!product?.requiresCold);
   const [labelText, setLabelText] = useState('');
   const [attributes, setAttributes] = useState(product?.attributes ?? []);
   const [presentations, setPresentations] = useState((product?.presentations ?? []).join(', '));
@@ -204,6 +205,7 @@ export function InventoryProductForm({
     requiresSanitary,
     familyId,
     fragile,
+    requiresCold,
     labelText,
     attributes,
     presentations,
@@ -417,6 +419,7 @@ export function InventoryProductForm({
         inspectOnReceipt,
         familyId: familyId || undefined,
         fragile,
+        requiresCold,
         ...(isAdmin && avgCostDraft.trim() !== '' && Number.isFinite(Number(avgCostDraft))
           ? { avgCost: Number(avgCostDraft) }
           : {}),
@@ -665,6 +668,20 @@ export function InventoryProductForm({
                           <Switch id={`${uniqueId}-fragile`} checked={fragile} onCheckedChange={(checked) => setFragile(checked)} />
                           Producto frágil
                         </label>
+                      </div>
+                      <div className="field">
+                        <label
+                          htmlFor={`${uniqueId}-cold`}
+                          style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+                        >
+                          <Switch
+                            id={`${uniqueId}-cold`}
+                            checked={requiresCold}
+                            onCheckedChange={(checked) => setRequiresCold(checked)}
+                          />
+                          Requiere cámara fría
+                        </label>
+                        <small>Solo se sugerirán y aceptarán ubicaciones de la zona fría.</small>
                       </div>
                     </div>
                   </>

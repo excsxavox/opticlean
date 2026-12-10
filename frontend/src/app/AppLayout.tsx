@@ -157,7 +157,7 @@ export function AppLayout() {
   const crumbs = useMemo(() => breadcrumbsFor(path, menuSections), [path, menuSections]);
 
   useEffect(() => {
-    document.title = `${titleFor(path, menuSections)} · OPTICLEAN AI`;
+    document.title = `${titleFor(path, menuSections)} · AIBox`;
   }, [path, menuSections]);
 
   useEffect(() => {
@@ -255,7 +255,7 @@ export function AppLayout() {
         <main className="page">
           <PageFrame />
           <footer className="page-footer">
-            <span>OPTICLEAN AI · Operación conectada</span>
+            <span>AIBox · Operación conectada</span>
             <span>{state.demo === false ? 'Datos de la empresa' : 'Datos de demostración'} · Persistencia en servidor local</span>
           </footer>
         </main>

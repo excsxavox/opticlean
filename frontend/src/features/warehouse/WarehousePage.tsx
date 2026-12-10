@@ -6,8 +6,13 @@ import { useAppState } from '../../shared/hooks/AppStateProvider';
 import { api } from '../../shared/api/client';
 import { useAuth } from '../../shared/hooks/AuthProvider';
 import { can } from '../../shared/auth/permissions';
-import { activeWarehouseId, available, product, qtyAt, scopedLots, time } from '../../shared/lib/inventory';
-import { buildWarehouseGeometry, normalizeLayout } from '../../shared/lib/warehouseLayout';
+import { activeWarehouseId, available, product, qtyAt, scopedLots } from '../../shared/lib/inventory';
+import {
+  buildWarehouseGeometry,
+  filterByClimate,
+  normalizeLayout,
+} from '../../shared/lib/warehouseLayout';
+import type { ClimateZone, WarehouseLayout } from '../../shared/types';
 import { Btn, Kpi, PageHead, Button } from '../../shared/components/ui';
 import { Icon } from '../../shared/components/Icon';
 import { SegmentedControl } from '../../shared/components/Tabs';
@@ -22,14 +27,19 @@ import '../../styles/warehouse-page.css';
 import { IconButton } from '../../shared/components/IconButton';
 import { SearchInput } from '../../shared/components/SearchInput';
 
-const MOVES_PER_PAGE = 6;
-const moveTone = (type: string) => {
-  const t = type.toLowerCase();
-  if (t.includes('recep')) return 'is-in';
-  if (t.includes('desp') || t.includes('salida') || t.includes('venta')) return 'is-out';
-  if (t.includes('tras') || t.includes('reubic')) return 'is-move';
-  return 'is-other';
-};
+function zoneLayoutOf(layout: WarehouseLayout, climate: ClimateZone): WarehouseLayout {
+  if (climate !== 'cold' || !layout.cold?.enabled) return layout;
+  const cold = layout.cold;
+  return {
+    rackCount: cold.rackCount,
+    levels: cold.levels,
+    positionsPerLevel: cold.positionsPerLevel,
+    capacityPerCell: cold.capacityPerCell,
+    depthFaces: cold.depthFaces === 2 ? 2 : 1,
+    ...(layout.cellVolumeL ? { cellVolumeL: layout.cellVolumeL } : {}),
+    cold: layout.cold,
+  };
+}
 
 export function WarehousePage() {
   const { state, meta: serverMeta, applyResponse, toast } = useAppState();
@@ -46,6 +56,7 @@ export function WarehousePage() {
   const routeLocation = useLocation();
   const locState = routeLocation.state as { loc?: string; productId?: string; pick?: string } | null;
   const [mapMode, setMapMode] = useState<MapMode | 'positions'>('positions');
+  const [climateZone, setClimateZone] = useState<ClimateZone>('ambient');
   const [selectedLoc, setSelectedLoc] = useState('A-01-01');
   const [level, setLevel] = useState('all');
   const [warehouseSearch, setWarehouseSearch] = useState('');
@@ -58,7 +69,6 @@ export function WarehousePage() {
   const [pickOpen, setPickOpen] = useState(false);
   const [moveLot, setMoveLot] = useState<string | null>(null);
   const [detailLoc, setDetailLoc] = useState<string | null>(null);
-  const [movesPage, setMovesPage] = useState(0);
   const navigationApplied = useRef<string | null>(null);
   const warehouseId = state ? activeWarehouseId(state) : null;
   const previousWarehouse = useRef(warehouseId);
@@ -80,6 +90,7 @@ export function WarehousePage() {
     if (previousWarehouse.current === warehouseId) return;
     previousWarehouse.current = warehouseId;
     setSelectedLoc('');
+    setClimateZone('ambient');
     setLevel('all');
     setWarehouseSearch('');
     setZoom(1);
@@ -93,11 +104,19 @@ export function WarehousePage() {
 
   useEffect(() => {
     if (!meta?.locations.length) return;
-    if (!meta.locations.some((l) => l.id === selectedLoc)) {
-      setSelectedLoc(meta.locations[0].id);
+    const coldOn = !!meta.layout.cold?.enabled;
+    if (!coldOn && climateZone === 'cold') setClimateZone('ambient');
+    const zone = coldOn && climateZone === 'cold' ? 'cold' : 'ambient';
+    const zoneLocs = filterByClimate(meta.locations, zone);
+    if (zoneLocs.length && !zoneLocs.some((l) => l.id === selectedLoc)) {
+      setSelectedLoc(zoneLocs[0].id);
     }
-    if (level !== 'all' && Number(level) > meta.layout.levels) setLevel('all');
-  }, [meta, selectedLoc, level]);
+    const maxLevels =
+      zone === 'cold' && meta.layout.cold?.enabled
+        ? meta.layout.cold.levels
+        : meta.layout.levels;
+    if (level !== 'all' && Number(level) > maxLevels) setLevel('all');
+  }, [meta, selectedLoc, level, climateZone]);
 
   useEffect(() => {
     if (!state || !meta || navigationApplied.current === routeLocation.key) return;
@@ -139,27 +158,44 @@ export function WarehousePage() {
 
   if (!state || !meta) return null;
 
+  const coldEnabled = !!meta.layout.cold?.enabled;
+  const activeClimate: ClimateZone =
+    coldEnabled && climateZone === 'cold' ? 'cold' : 'ambient';
+  const zoneLayout = zoneLayoutOf(meta.layout, activeClimate);
+  const zoneRacks = filterByClimate(meta.racks, activeClimate);
+  const zoneLocations = filterByClimate(meta.locations, activeClimate);
+  const zoneMatching = matchingLocations.filter((l) => (l.climate ?? 'ambient') === activeClimate);
+
   const activeRackId =
-    meta.locations.find((l) => l.id === selectedLoc)?.rack ?? selectedLoc.split('-')[0] ?? 'A';
+    zoneLocations.find((l) => l.id === selectedLoc)?.rack ??
+    zoneRacks[0]?.id ??
+    selectedLoc.split('-')[0] ??
+    'A';
 
   const selectRack = (rackId: string) => {
-    const rackLocations = meta.locations.filter((location) => location.rack === rackId &&
-      (level === 'all' || String(location.level) === level));
-    const loc =
-      rackLocations.find((l) => l.face === 'D') ?? rackLocations[0];
+    const rackLocations = zoneLocations.filter(
+      (location) =>
+        location.rack === rackId && (level === 'all' || String(location.level) === level),
+    );
+    const loc = rackLocations.find((l) => l.face === 'D') ?? rackLocations[0];
     if (loc) setSelectedLoc(loc.id);
   };
 
   const mapState = { ...state, lots: warehouseLots };
   const currentWarehouse = state.warehouses.find((warehouse) => warehouse.id === warehouseId);
 
-  const totalCells = meta.locations.length;
-  const occupied = meta.locations.filter((l) => qtyAt(state, l.id) > 0).length;
-  const loc = meta.locations.find((l) => l.id === selectedLoc) ?? meta.locations[0];
+  const totalCells = zoneLocations.length;
+  const occupied = zoneLocations.filter((l) => qtyAt(state, l.id) > 0).length;
+  const loc =
+    zoneLocations.find((l) => l.id === selectedLoc) ??
+    zoneLocations[0] ??
+    meta.locations[0];
   const lots = warehouseLots.filter((l) => l.loc === loc.id && l.qty > 0);
   const q = qtyAt(state, loc.id);
   const p = lots[0] ? product(state, lots[0].productId) : null;
-  const pickLocs = new Set(pickPlan.map((l) => l.loc));
+  const pickLocs = new Set(
+    pickPlan.map((l) => l.loc).filter((id) => zoneLocations.some((z) => z.id === id)),
+  );
   const low = state.products.filter((pr) => available(state, pr.id) < pr.min);
 
   const confirmPick = async () => {
@@ -183,9 +219,6 @@ export function WarehousePage() {
   const detailLocation = detailLoc ? meta.locations.find((l) => l.id === detailLoc) : null;
   const pickDone = pickPlan.filter((l) => pickChecked.has(l.id)).length;
   const locStatus = q === 0 ? 'free' : q >= loc.capacity ? 'full' : 'stock';
-  const movePages = Math.max(1, Math.ceil(state.events.length / MOVES_PER_PAGE));
-  const safeMovesPage = Math.min(movesPage, movePages - 1);
-  const pageEvents = state.events.slice(safeMovesPage * MOVES_PER_PAGE, (safeMovesPage + 1) * MOVES_PER_PAGE);
   const views: Array<{ id: MapMode | 'positions'; icon: string; label: string }> = [
     { id: 'positions', icon: 'pin', label: 'Ubicaciones' },
     { id: '3d', icon: 'cube', label: 'Vista 3D' },
@@ -279,7 +312,8 @@ export function WarehousePage() {
             </div>
             <div className="panel-subtitle">
               {currentWarehouse?.city ? `${currentWarehouse.city} · ` : ''}
-              {meta.racks.length} racks · {totalCells} ubicaciones
+              {zoneRacks.length} racks · {totalCells} ubicaciones
+              {activeClimate === 'cold' ? ' · cámara fría' : ''}
             </div>
           </div>
           {canLayout ? (
@@ -290,44 +324,65 @@ export function WarehousePage() {
         </header>
 
         <div className="wh-toolbar">
-          <SegmentedControl
-            label="Vista de la bodega"
-            value={mapMode}
-            onValueChange={setMapMode}
-            items={views.map((view) => ({ value: view.id, label: view.label, icon: view.icon }))}
-          />
-          <SearchInput className="wh-toolbar-search search-input" aria-label="Buscar producto o código de ubicación en esta bodega" aria-describedby={query ? 'warehouse-search-status' : undefined} value={warehouseSearch} onChange={(e) => setWarehouseSearch(e.target.value)} placeholder="Producto o código de ubicación…" />
-          <Select value={level} onChange={(e) => {
-            const nextLevel = e.target.value;
-            setLevel(nextLevel);
-            if (nextLevel !== 'all') {
-              const nextLocation = meta.locations.find((location) => location.rack === activeRackId && String(location.level) === nextLevel);
-              if (nextLocation) setSelectedLoc(nextLocation.id);
-            }
-          }} aria-label="Filtrar por nivel">
-            <option value="all">Todos los niveles</option>
-            {Array.from({ length: meta.layout.levels }, (_, i) => i + 1).map((l) => (
-              <option key={l} value={l}>Nivel {l}</option>
-            ))}
-          </Select>
-          <IconButton icon="refresh" label="Restablecer vista" onClick={() => { setZoom(1); setLevel('all'); setViewYaw(0); setWarehouseSearch(''); }} />
+          <div className="wh-toolbar-modes">
+            {coldEnabled ? (
+              <SegmentedControl
+                className="wh-toolbar-climate"
+                label="Zona climática"
+                size="small"
+                value={activeClimate}
+                onValueChange={(value) => setClimateZone(value as ClimateZone)}
+                items={[
+                  { value: 'ambient', label: 'Ambiente', icon: 'warehouse' },
+                  { value: 'cold', label: 'Cámara fría', icon: 'box' },
+                ]}
+              />
+            ) : null}
+            <SegmentedControl
+              className="wh-toolbar-views"
+              label="Vista de la bodega"
+              size="small"
+              value={mapMode}
+              onValueChange={setMapMode}
+              items={views.map((view) => ({ value: view.id, label: view.label, icon: view.icon }))}
+            />
+          </div>
+          <div className="wh-toolbar-filters">
+            <SearchInput className="wh-toolbar-search search-input" aria-label="Buscar producto o código de ubicación en esta bodega" aria-describedby={query ? 'warehouse-search-status' : undefined} value={warehouseSearch} onChange={(e) => setWarehouseSearch(e.target.value)} placeholder="Producto o código de ubicación…" />
+            <div className="wh-toolbar-end">
+              <Select value={level} onChange={(e) => {
+                const nextLevel = e.target.value;
+                setLevel(nextLevel);
+                if (nextLevel !== 'all') {
+                  const nextLocation = zoneLocations.find((location) => location.rack === activeRackId && String(location.level) === nextLevel);
+                  if (nextLocation) setSelectedLoc(nextLocation.id);
+                }
+              }} aria-label="Filtrar por nivel">
+                <option value="all">Todos los niveles</option>
+                {Array.from({ length: zoneLayout.levels }, (_, i) => i + 1).map((l) => (
+                  <option key={l} value={l}>Nivel {l}</option>
+                ))}
+              </Select>
+              <IconButton icon="refresh" label="Restablecer vista" onClick={() => { setZoom(1); setLevel('all'); setViewYaw(0); setWarehouseSearch(''); }} />
+            </div>
+          </div>
         </div>
 
         {query ? (
-          <div className={`wh-search-strip ${matchingLocations.length ? '' : 'no-results'}`}>
+          <div className={`wh-search-strip ${zoneMatching.length ? '' : 'no-results'}`}>
             <p id="warehouse-search-status" role="status">
-              <Icon name={matchingLocations.length ? 'check' : 'info'} />
-              {matchingLocations.length
-                ? `${matchingLocations.length} ${matchingLocations.length === 1 ? 'ubicación encontrada' : 'ubicaciones encontradas'}`
-                : 'Sin coincidencias en esta bodega.'}
+              <Icon name={zoneMatching.length ? 'check' : 'info'} />
+              {zoneMatching.length
+                ? `${zoneMatching.length} ${zoneMatching.length === 1 ? 'ubicación encontrada' : 'ubicaciones encontradas'}`
+                : 'Sin coincidencias en esta zona.'}
             </p>
-            {matchingLocations.length > 1 ? (
-              <Select aria-label="Ir a una coincidencia" value={matchingLocations.some((location) => location.id === selectedLoc) ? selectedLoc : ''} onChange={(e) => {
+            {zoneMatching.length > 1 ? (
+              <Select aria-label="Ir a una coincidencia" value={zoneMatching.some((location) => location.id === selectedLoc) ? selectedLoc : ''} onChange={(e) => {
                 setSelectedLoc(e.target.value);
                 setLevel('all');
               }}>
                 <option value="" disabled>Ir a una coincidencia…</option>
-                {matchingLocations.map((location) => (
+                {zoneMatching.map((location) => (
                   <option key={location.id} value={location.id}>{location.id} · {qtyAt(state, location.id)} u.</option>
                 ))}
               </Select>
@@ -350,7 +405,7 @@ export function WarehousePage() {
           <div className="wh-subbar">
             <span>Rack</span>
             <div className="rack-picker" role="group" aria-label="Seleccionar rack">
-              {meta.racks.map((r) => (
+              {zoneRacks.map((r) => (
                 <button key={r.id} type="button" aria-pressed={activeRackId === r.id} aria-label={`Rack ${r.id}`} className={activeRackId === r.id ? 'active' : ''} onClick={() => selectRack(r.id)}>
                   {r.id}
                 </button>
@@ -361,14 +416,14 @@ export function WarehousePage() {
 
         {mapMode === 'positions' ? (
           <WarehousePositioning
-            key={warehouseId}
+            key={`${warehouseId}-${activeClimate}`}
             state={mapState}
-            layout={meta.layout}
-            locations={meta.locations}
+            layout={zoneLayout}
+            locations={zoneLocations}
             selectedLoc={selectedLoc}
             level={level}
             query={query}
-            matches={matchingLocations}
+            matches={zoneMatching}
             pickLocs={pickLocs}
             onSelect={setSelectedLoc}
             onSelectRack={selectRack}
@@ -376,7 +431,7 @@ export function WarehousePage() {
           />
         ) : (
           <div
-            className="warehouse-canvas"
+            className={`warehouse-canvas${activeClimate === 'cold' ? ' is-cold' : ''}`}
             id="warehouse-map"
             onPointerDown={(e) => {
               if (mapMode !== '3d' || e.button !== 0 || (e.target as Element).closest('button, input, select')) return;
@@ -396,9 +451,11 @@ export function WarehousePage() {
           >
             <WarehouseMap
               state={mapState}
-              racks={meta.racks}
+              racks={zoneRacks}
               layout={meta.layout}
-              locations={meta.locations}
+              zoneLayout={zoneLayout}
+              climate={activeClimate}
+              locations={zoneLocations}
               mode={mapMode}
               selectedLoc={selectedLoc}
               level={level}
@@ -411,7 +468,11 @@ export function WarehousePage() {
             />
             <div className="map-corner">
               <span className="live-dot" />
-              {query ? `${matchingLocations.length} coincidencias` : 'Inventario conectado'}
+              {query
+                ? `${zoneMatching.length} coincidencias`
+                : activeClimate === 'cold'
+                  ? 'Cámara fría'
+                  : 'Inventario conectado'}
             </div>
             {mapMode === '3d' ? (
               <div className="map-zoom">
@@ -431,6 +492,9 @@ export function WarehousePage() {
             <span className={`loc-status-pill is-${locStatus === 'stock' ? 'partial' : locStatus}`}>
               {locStatus === 'free' ? 'Libre' : locStatus === 'full' ? 'Llena' : 'Con stock'}
             </span>
+            {(loc.climate ?? 'ambient') === 'cold' ? (
+              <span className="loc-status-pill is-cold">Frío</span>
+            ) : null}
             <span className="wh-selection-product">{p ? p.name : 'Sin producto asignado'}</span>
             <span className="wh-selection-cap">
               <span className="loc-capacity-track is-partial"><span style={{ width: `${Math.min(100, (q / Math.max(loc.capacity, 1)) * 100)}%` }} /></span>
@@ -444,59 +508,14 @@ export function WarehousePage() {
       <ExitLayer
         state={state}
         onLocate={(target) => {
+          const climate = meta.locations.find((l) => l.id === target)?.climate ?? 'ambient';
+          if (climate === 'cold' && coldEnabled) setClimateZone('cold');
+          else setClimateZone('ambient');
           setSelectedLoc(target);
           setLevel('all');
           document.getElementById('warehouse-map')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }}
       />
-
-      <section className="panel wh-moves">
-        <header className="wh-moves-head">
-          <span className="panel-title"><Icon name="history" /> Últimos movimientos</span>
-          <span className="wh-moves-count">{state.events.length} registros</span>
-        </header>
-        <div className="table-scroll">
-          <table className="wh-moves-table">
-            <thead>
-              <tr>
-                <th>Tipo</th>
-                <th>Producto</th>
-                <th className="num">Cant.</th>
-                <th>Origen → Destino</th>
-                <th>Hora</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pageEvents.length ? pageEvents.map((e) => (
-                <tr key={e.id}>
-                  <td><span className={`wh-move-tag ${moveTone(e.type)}`}>{e.type}</span></td>
-                  <td>
-                    <strong>{product(state, e.productId)?.name ?? e.productId}</strong>
-                    {e.batch ? <span className="sub">Lote {e.batch}</span> : null}
-                  </td>
-                  <td className="num">{e.qty}</td>
-                  <td className="wh-move-route">{e.from || '—'} <Icon name="arrow" /> {e.to || '—'}</td>
-                  <td className="wh-move-time">{time(e.at)}</td>
-                </tr>
-              )) : (
-                <tr><td colSpan={5} className="wh-moves-empty">Aún no hay movimientos.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        {movePages > 1 ? (
-          <nav className="wh-pager" aria-label="Paginación de movimientos">
-            <span>
-              {safeMovesPage * MOVES_PER_PAGE + 1}–{Math.min(state.events.length, (safeMovesPage + 1) * MOVES_PER_PAGE)} de {state.events.length}
-            </span>
-            <div>
-              <IconButton icon="chevron-left" label="Página anterior" disabled={safeMovesPage === 0} onClick={() => setMovesPage(safeMovesPage - 1)} />
-              <span className="wh-pager-current">{safeMovesPage + 1} / {movePages}</span>
-              <IconButton icon="chevron" label="Página siguiente" disabled={safeMovesPage >= movePages - 1} onClick={() => setMovesPage(safeMovesPage + 1)} />
-            </div>
-          </nav>
-        ) : null}
-      </section>
 
       {detailLocation ? (
         <LocationDetailModal

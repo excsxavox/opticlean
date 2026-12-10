@@ -45,9 +45,7 @@ export function LoginPage({ user, onLogin }: Props) {
           <div className="login-brand-row">
             <Logo />
             <div>
-              <strong>
-                OPTI<span>CLEAN</span> <em>Ops</em>
-              </strong>
+              <strong>AIBox</strong>
               <small>Bodega · Despacho · Conductor</small>
             </div>
           </div>

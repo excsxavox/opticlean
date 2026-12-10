@@ -80,6 +80,23 @@
   height: 340px;
   min-height: 280px;
 }
+.layout-schematic-stack {
+  display: grid;
+  gap: 18px;
+}
+.layout-zone-title {
+  margin-bottom: 8px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--slate-700);
+}
+.layout-zone.is-cold .layout-zone-title {
+  color: #0369a1;
+}
+.layout-zone.is-cold .layout-rack-card {
+  border-color: #bae6fd;
+  background: #f0f9ff;
+}
 .layout-schematic {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="AIBox">
+  <!-- Isotipo AIBox (basado en la marca enviada: cinta triangular + punto) -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- Arco superior-izquierda (plata clara) -->
+    <path
+      d="M44 14
+         C36 8 24 10 18 18
+         C12 26 12 38 18 46
+         C20 49 23 51 26 52"
+      stroke="#E6E8EC"
+      stroke-width="9"
+    />
+    <!-- Tramo inferior (grafito) -->
+    <path
+      d="M26 52
+         C34 56 46 52 50 42
+         C52 37 50 32 46 29"
+      stroke="#8A919A"
+      stroke-width="9"
+    />
+    <!-- Barra diagonal derecha (plata media) -->
+    <path
+      d="M46 29
+         C42 24 40 18 42 14
+         C43 11 45 10 48 11"
+      stroke="#B0B6BE"
+      stroke-width="9"
+    />
+  </g>
+  <!-- Punto -->
+  <circle cx="52.5" cy="16.5" r="5.5" fill="#A4ABB4" />
+</svg>

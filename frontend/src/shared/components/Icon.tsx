@@ -160,10 +160,18 @@ export function Spinner({ className = '' }: { className?: string }) {
   return <LoaderCircle className={`icon spinner ${className}`.trim()} aria-hidden />;
 }
 
-export const Logo = () => (
-  <svg viewBox="0 0 38 42" aria-hidden>
-    <path d="M19 2 35 11v20L19 40 3 31V11Z" fill="none" stroke="#24b5ec" strokeWidth="3" />
-    <path d="m19 11 8 5v10l-8 5-8-5V16Z" fill="none" stroke="#69cefa" strokeWidth="1.7" />
-    <path d="m11 16 8 5 8-5M19 21v10" fill="none" stroke="#69cefa" strokeWidth="1.7" />
-  </svg>
-);
+/** Isotipo AIBox (marca de la app). */
+export function Logo({ className = '' }: { className?: string }) {
+  return (
+    <img
+      className={`brand-logo ${className}`.trim()}
+      src="/brand/aibox-mark.png"
+      srcSet="/brand/aibox-mark.png 1x, /brand/aibox-mark@2x.png 2x"
+      alt=""
+      width={32}
+      height={32}
+      decoding="async"
+      aria-hidden
+    />
+  );
+}

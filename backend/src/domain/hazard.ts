@@ -71,12 +71,23 @@ function productOf(s: AppState, id: string) {
 export function placementBlockReason(
   s: AppState,
   productId: string,
-  loc: Pick<Location, 'id' | 'rack'> | undefined,
+  loc: Pick<Location, 'id' | 'rack' | 'climate'> | undefined,
   incoming?: { expiry?: string },
 ): string | null {
   if (!loc) return 'Ubicación no encontrada.';
   const item = productOf(s, productId);
   if (!item) return 'Producto no encontrado.';
+  const slot =
+    'climate' in loc && loc.climate
+      ? loc
+      : getWarehouseGeometry(s).locations.find((l) => l.id === loc.id) ?? loc;
+  const climate = ('climate' in slot ? slot.climate : undefined) ?? 'ambient';
+  if (item.requiresCold && climate !== 'cold') {
+    return 'Este producto requiere cámara fría. Elige una ubicación de la zona fría.';
+  }
+  if (!item.requiresCold && climate === 'cold') {
+    return 'Esta casilla es de cámara fría. Reserva el frío para productos que lo requieran.';
+  }
   const lots = lotsForActiveWarehouse(s).filter((l) => l.qty > 0);
   const here = lots.filter((l) => l.loc === loc.id);
   if (here.some((l) => l.productId !== productId)) {

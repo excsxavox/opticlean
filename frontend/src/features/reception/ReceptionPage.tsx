@@ -7,7 +7,7 @@ import { activeWarehouseId, product, qtyAt } from '../../shared/lib/inventory';
 import { buildWarehouseGeometry, faceLabel, normalizeLayout } from '../../shared/lib/warehouseLayout';
 import { Btn, PageHead, cx, Button } from '../../shared/components/ui';
 import { Icon } from '../../shared/components/Icon';
-import { Modal } from '../../shared/components/Modal';
+import { Modal, ModalActions } from '../../shared/components/Modal';
 import { WarehouseEmbed } from '../warehouse/WarehouseEmbed';
 import { RECEIPT_REASONS, type AppState, type Location } from '../../shared/types';
 import { useAuth } from '../../shared/hooks/AuthProvider';
@@ -108,6 +108,9 @@ export function ReceptionNewPage() {
   const [purchaseId, setPurchaseId] = useState(routeState.purchaseId ?? '');
   const [supplier, setSupplier] = useState('');
   const [reason, setReason] = useState('');
+  const [newSupplierOpen, setNewSupplierOpen] = useState(false);
+  const [supplierBusy, setSupplierBusy] = useState(false);
+  const [supplierError, setSupplierError] = useState('');
   const [rows, setRows] = useState<Row[]>(() => {
     if (routeState.purchaseId && state) return rowsFromPurchase(state, routeState.purchaseId);
     if (routeState.productId) {
@@ -208,8 +211,12 @@ export function ReceptionNewPage() {
   useEffect(() => {
     if (mode !== 'free' || supplier || !state) return;
     const first = rows.find((row) => row.productId);
-    const name = first ? product(state, first.productId)?.supplier : '';
-    if (name) setSupplier(name);
+    const name = first ? product(state, first.productId)?.supplier?.trim() : '';
+    if (!name) return;
+    const known = (state.suppliers ?? []).some(
+      (item) => item.name.localeCompare(name, 'es', { sensitivity: 'accent' }) === 0,
+    );
+    if (known) setSupplier(name);
   }, [mode, rows, supplier, state]);
 
   // Hay trabajo que perder en cuanto se avanza o se escribe algo propio de este ingreso.
@@ -218,6 +225,38 @@ export function ReceptionNewPage() {
   );
 
   if (!state) return null;
+
+  const suppliers = [...(state.suppliers ?? [])].sort((a, b) =>
+    a.name.localeCompare(b.name, 'es'),
+  );
+
+  const saveNewSupplier = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (supplierBusy) return;
+    setSupplierBusy(true);
+    setSupplierError('');
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      const response = await api.addSupplier({
+        name: data.name,
+        taxId: data.taxId,
+        contact: data.contact,
+        phone: data.phone,
+        email: data.email,
+        leadTimeDays: Number(data.leadTimeDays || 7),
+        terms: data.terms,
+      });
+      applyResponse(response);
+      const createdName = String(data.name ?? '').trim();
+      setSupplier(createdName);
+      setNewSupplierOpen(false);
+      toast('Proveedor registrado.');
+    } catch (err) {
+      setSupplierError(err instanceof Error ? err.message : 'No se pudo registrar el proveedor.');
+    } finally {
+      setSupplierBusy(false);
+    }
+  };
 
   const patch = (key: string, change: Partial<Row>) =>
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...change } : row)));
@@ -450,7 +489,7 @@ export function ReceptionNewPage() {
                       ) : null}
                     </div>
                   ) : (
-                    <div className="form-grid">
+                    <div className="form-grid rec-origin-fields">
                       <div className="field">
                         <label htmlFor="rec-reason">Motivo del ingreso sin orden</label>
                         <Select id="rec-reason" value={reason} disabled={!isAdmin} onChange={(e) => setReason(e.target.value)}>
@@ -465,7 +504,36 @@ export function ReceptionNewPage() {
                       </div>
                       <div className="field">
                         <label htmlFor="rec-supplier">Proveedor</label>
-                        <Input id="rec-supplier" value={supplier} onChange={(e) => setSupplier(e.target.value)} required />
+                        <div className="rec-supplier-row">
+                          <Select
+                            id="rec-supplier"
+                            value={supplier}
+                            disabled={!isAdmin}
+                            required
+                            onChange={(e) => setSupplier(e.target.value)}
+                          >
+                            <option value="">Elegir proveedor…</option>
+                            {suppliers.map((item) => (
+                              <option key={item.id} value={item.name}>
+                                {item.name}
+                              </option>
+                            ))}
+                          </Select>
+                          {isAdmin ? (
+                            <Btn
+                              type="button"
+                              variant="ghost"
+                              icon="plus"
+                              onClick={() => {
+                                setSupplierError('');
+                                setNewSupplierOpen(true);
+                              }}
+                            >
+                              Nuevo
+                            </Btn>
+                          ) : null}
+                        </div>
+                        <small>Debe existir en el catálogo. Si no está, regístralo aquí.</small>
                       </div>
                     </div>
                   )}
@@ -652,6 +720,7 @@ export function ReceptionNewPage() {
                                 {row.options.map((o, i) => (
                                   <option key={o.id} value={o.id}>
                                     {o.id}
+                                    {(o as { climate?: string }).climate === 'cold' ? ' · frío' : ''}
                                     {i === 0 ? ' · sugerida' : ''} · {o.capacity - qtyAt(state, o.id)} libres
                                   </option>
                                 ))}
@@ -871,6 +940,72 @@ export function ReceptionNewPage() {
               {mapRow.options.some((s) => s.id === mapFocus) ? <em> · sugerida para este ingreso</em> : null}
             </p>
           </div>
+        </Modal>
+      ) : null}
+
+      {newSupplierOpen ? (
+        <Modal
+          title="Nuevo proveedor"
+          subtitle="Quedará disponible en el catálogo para esta y próximas recepciones."
+          onClose={() => {
+            if (supplierBusy) return;
+            setNewSupplierOpen(false);
+            setSupplierError('');
+          }}
+          footer={
+            <ModalActions
+              onCancel={() => {
+                if (supplierBusy) return;
+                setNewSupplierOpen(false);
+                setSupplierError('');
+              }}
+              submitLabel={supplierBusy ? 'Guardando…' : 'Guardar proveedor'}
+              formId="rec-new-supplier"
+              icon="save"
+            />
+          }
+        >
+          <form id="rec-new-supplier" onSubmit={(event) => void saveNewSupplier(event)}>
+            <div className="form-grid">
+              <div className="field full">
+                <label htmlFor="rec-sup-name">Nombre</label>
+                <Input id="rec-sup-name" name="name" required autoFocus />
+              </div>
+              <div className="field">
+                <label htmlFor="rec-sup-tax">RUC</label>
+                <Input
+                  id="rec-sup-tax"
+                  name="taxId"
+                  inputMode="numeric"
+                  pattern="\d{13}"
+                  minLength={13}
+                  maxLength={13}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="rec-sup-lead">Días de entrega</label>
+                <Input id="rec-sup-lead" name="leadTimeDays" type="number" min={0} defaultValue={7} />
+              </div>
+              <div className="field">
+                <label htmlFor="rec-sup-contact">Contacto</label>
+                <Input id="rec-sup-contact" name="contact" />
+              </div>
+              <div className="field">
+                <label htmlFor="rec-sup-phone">Teléfono</label>
+                <Input id="rec-sup-phone" name="phone" />
+              </div>
+              <div className="field full">
+                <label htmlFor="rec-sup-email">Correo</label>
+                <Input id="rec-sup-email" name="email" type="email" />
+              </div>
+              <div className="field full">
+                <label htmlFor="rec-sup-terms">Condiciones</label>
+                <Input id="rec-sup-terms" name="terms" placeholder="Crédito 30 días, pedido mínimo…" />
+              </div>
+            </div>
+            {supplierError ? <div className="form-error visible">{supplierError}</div> : null}
+          </form>
         </Modal>
       ) : null}
     </div>

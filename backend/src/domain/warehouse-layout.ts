@@ -1,4 +1,12 @@
-import type { AppState, Location, LocationFace, Rack, WarehouseLayout } from './types.js';
+import type {
+  AppState,
+  ClimateZone,
+  ColdChamberLayout,
+  Location,
+  LocationFace,
+  Rack,
+  WarehouseLayout,
+} from './types.js';
 import { activeWarehouse } from './warehouse-admin.service.js';
 import { categories } from './warehouse.js';
 import { normalizeRackPositions } from './rack-positioning.js';
@@ -11,8 +19,19 @@ export const DEFAULT_LAYOUT: WarehouseLayout = {
   depthFaces: 1,
 };
 
-export function layoutFaces(layout: WarehouseLayout): (LocationFace | undefined)[] {
-  return layout.depthFaces === 2 ? ['D', 'T'] : [undefined];
+export const DEFAULT_COLD: ColdChamberLayout = {
+  enabled: false,
+  rackCount: 2,
+  levels: 3,
+  positionsPerLevel: 4,
+  capacityPerCell: 40,
+  depthFaces: 1,
+};
+
+export function layoutFaces(
+  depthFaces: 1 | 2 | undefined,
+): (LocationFace | undefined)[] {
+  return depthFaces === 2 ? ['D', 'T'] : [undefined];
 }
 
 export function formatLocationId(rack: string, level: number, pos: number, face?: LocationFace) {
@@ -36,8 +55,23 @@ function clamp(n: number, min: number, max: number) {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : min;
 }
 
+export function normalizeCold(
+  input?: Partial<ColdChamberLayout> | null,
+): ColdChamberLayout | undefined {
+  if (!input?.enabled) return undefined;
+  return {
+    enabled: true,
+    rackCount: clamp(input.rackCount ?? DEFAULT_COLD.rackCount, 1, 8),
+    levels: clamp(input.levels ?? DEFAULT_COLD.levels, 1, 5),
+    positionsPerLevel: clamp(input.positionsPerLevel ?? DEFAULT_COLD.positionsPerLevel, 1, 8),
+    capacityPerCell: clamp(input.capacityPerCell ?? DEFAULT_COLD.capacityPerCell, 10, 200),
+    depthFaces: input.depthFaces === 2 ? 2 : 1,
+  };
+}
+
 export function normalizeLayout(input?: Partial<WarehouseLayout> & { racks?: number }): WarehouseLayout {
   const rackCount = clamp(input?.rackCount ?? input?.racks ?? DEFAULT_LAYOUT.rackCount, 1, 12);
+  const cold = normalizeCold(input?.cold);
   return {
     rackCount,
     levels: clamp(input?.levels ?? DEFAULT_LAYOUT.levels, 1, 5),
@@ -45,7 +79,10 @@ export function normalizeLayout(input?: Partial<WarehouseLayout> & { racks?: num
     capacityPerCell: clamp(input?.capacityPerCell ?? DEFAULT_LAYOUT.capacityPerCell, 10, 200),
     depthFaces: input?.depthFaces === 2 ? 2 : 1,
     ...(Number(input?.cellVolumeL) > 0 ? { cellVolumeL: Math.min(5000, Math.round(Number(input!.cellVolumeL))) } : {}),
-    ...(input?.rackPositions !== undefined ? { rackPositions: normalizeRackPositions(rackCount, input.rackPositions) } : {}),
+    ...(input?.rackPositions !== undefined
+      ? { rackPositions: normalizeRackPositions(rackCount, input.rackPositions) }
+      : {}),
+    ...(cold ? { cold } : {}),
   };
 }
 
@@ -53,37 +90,103 @@ function rackLetter(index: number) {
   return String.fromCharCode(65 + index);
 }
 
-export function buildWarehouseGeometry(layout: WarehouseLayout) {
-  const positions = normalizeRackPositions(layout.rackCount, layout.rackPositions);
-  const categoryCycle = [...categories];
+function buildZoneRacks(
+  startIndex: number,
+  count: number,
+  climate: ClimateZone,
+  positions: Array<{ column: number; row: number }>,
+  categoryCycle: string[],
+): Rack[] {
   const racks: Rack[] = [];
-  for (let i = 0; i < layout.rackCount; i++) {
-    const { column, row } = positions[i];
+  for (let i = 0; i < count; i++) {
+    const letter = rackLetter(startIndex + i);
+    const { column, row } = positions[i] ?? { column: i % 2, row: Math.floor(i / 2) };
     racks.push({
-      id: rackLetter(i),
-      name: `Rack ${rackLetter(i)}`,
-      category: categoryCycle[i % categoryCycle.length],
+      id: letter,
+      name: climate === 'cold' ? `Frío ${letter}` : `Rack ${letter}`,
+      category: categoryCycle[(startIndex + i) % categoryCycle.length],
       x: 1 + column * 5,
       y: 1 + row * 2.4,
+      climate,
     });
   }
-  const faces = layoutFaces(layout);
-  const locations: Location[] = racks.flatMap((r) =>
-    Array.from({ length: layout.levels }, (_, li) => li + 1).flatMap((level) =>
-      Array.from({ length: layout.positionsPerLevel }, (_, pi) => pi + 1).flatMap((pos) =>
+  return racks;
+}
+
+function buildZoneLocations(
+  racks: Rack[],
+  levels: number,
+  positionsPerLevel: number,
+  capacityPerCell: number,
+  depthFaces: 1 | 2,
+  cellVolumeL: number | undefined,
+  climate: ClimateZone,
+): Location[] {
+  const faces = layoutFaces(depthFaces);
+  return racks.flatMap((r) =>
+    Array.from({ length: levels }, (_, li) => li + 1).flatMap((level) =>
+      Array.from({ length: positionsPerLevel }, (_, pi) => pi + 1).flatMap((pos) =>
         faces.map((face) => ({
           id: formatLocationId(r.id, level, pos, face),
           rack: r.id,
           level,
           pos,
-          capacity: layout.capacityPerCell,
-          ...(layout.cellVolumeL ? { volumeL: layout.cellVolumeL } : {}),
+          capacity: capacityPerCell,
+          ...(cellVolumeL ? { volumeL: cellVolumeL } : {}),
           category: r.category,
+          climate,
           ...(face ? { face } : {}),
         })),
       ),
     ),
   );
+}
+
+export function buildWarehouseGeometry(layout: WarehouseLayout) {
+  const ambientPositions = normalizeRackPositions(layout.rackCount, layout.rackPositions);
+  const categoryCycle = [...categories];
+  const ambientRacks = buildZoneRacks(
+    0,
+    layout.rackCount,
+    'ambient',
+    ambientPositions,
+    categoryCycle,
+  );
+  const ambientLocs = buildZoneLocations(
+    ambientRacks,
+    layout.levels,
+    layout.positionsPerLevel,
+    layout.capacityPerCell,
+    layout.depthFaces,
+    layout.cellVolumeL,
+    'ambient',
+  );
+
+  let coldRacks: Rack[] = [];
+  let coldLocs: Location[] = [];
+  if (layout.cold?.enabled) {
+    const cold = layout.cold;
+    const coldPositions = normalizeRackPositions(cold.rackCount, undefined);
+    coldRacks = buildZoneRacks(
+      layout.rackCount,
+      cold.rackCount,
+      'cold',
+      coldPositions,
+      categoryCycle,
+    );
+    coldLocs = buildZoneLocations(
+      coldRacks,
+      cold.levels,
+      cold.positionsPerLevel,
+      cold.capacityPerCell,
+      cold.depthFaces === 2 ? 2 : 1,
+      layout.cellVolumeL,
+      'cold',
+    );
+  }
+
+  const racks = [...ambientRacks, ...coldRacks];
+  const locations = [...ambientLocs, ...coldLocs];
   return {
     racks,
     locations,

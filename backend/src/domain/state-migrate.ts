@@ -23,6 +23,31 @@ import {
   toDelanteraLocId,
 } from './warehouse-layout.js';
 
+/** Activa cámara fría demo en Quito si aún no está configurada. */
+function ensureQuitoColdChamber(base: AppState) {
+  const qt = base.warehouses.find((w) => w.id === DEFAULT_WAREHOUSE_ID);
+  if (!qt) return;
+  if (qt.layout?.cold?.enabled) {
+    qt.layout = normalizeLayout(qt.layout);
+    return;
+  }
+  qt.layout = normalizeLayout({
+    ...qt.layout,
+    ...DEFAULT_LAYOUT,
+    depthFaces: qt.layout?.depthFaces === 2 ? 2 : qt.layout?.depthFaces ?? 2,
+    cold: {
+      enabled: true,
+      rackCount: 2,
+      levels: 3,
+      positionsPerLevel: 4,
+      capacityPerCell: 40,
+      depthFaces: 2,
+    },
+  });
+  qt.racks = qt.layout.rackCount;
+  qt.notes = 'Layout 3D con doble profundidad y cámara fría (ambiente + racks G–H).';
+}
+
 function remapWarehouseLocationRefs(base: AppState, warehouseId: string) {
   const touch = (loc: string | undefined) => {
     if (!loc || !isSingleFaceLocId(loc)) return loc;
@@ -83,6 +108,8 @@ export function migrateState(raw: AppState): AppState {
     applyQuitoDualDepth(base);
     base.version = 2;
   }
+
+  ensureQuitoColdChamber(base);
 
   // Estructura padre→hijo (BOM): normaliza kind/components; si falta, aporta insumos demo
   for (const p of base.products) {
@@ -236,9 +263,19 @@ export function migrateState(raw: AppState): AppState {
       const from = demoProducts.get(item.id);
       if (!from) continue;
       if (item.perishable == null && from.perishable != null) item.perishable = from.perishable;
+      if (item.requiresCold == null && from.requiresCold) item.requiresCold = true;
       if (item.requiresSanitary == null && from.requiresSanitary) item.requiresSanitary = true;
       if (!item.sanitaryRegistration && from.sanitaryRegistration) item.sanitaryRegistration = from.sanitaryRegistration;
       if (!item.sanitaryExpires && from.sanitaryExpires) item.sanitaryExpires = from.sanitaryExpires;
+    }
+    if (!base.products.some((p) => p.id === 'P090')) {
+      const coldProduct = demo.products.find((p) => p.id === 'P090');
+      if (coldProduct) base.products.push({ ...coldProduct, components: [...(coldProduct.components ?? [])] });
+    }
+    const coldLots = demo.lots.filter((lot) => lot.id.startsWith('lot-cold-'));
+    const knownLotIds = new Set(base.lots.map((lot) => lot.id));
+    for (const lot of coldLots) {
+      if (!knownLotIds.has(lot.id)) base.lots.push({ ...lot });
     }
   }
 

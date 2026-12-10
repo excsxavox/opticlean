@@ -35,11 +35,9 @@ export function Sidebar({
       aria-label="Navegación principal"
     >
       <div className="sidebar-head">
-        <NavLink className="brand" to="/" onClick={onNavigate} aria-label="OPTICLEAN AI · Inicio">
+        <NavLink className="brand" to="/" onClick={onNavigate} aria-label="AIBox · Inicio">
           <Logo />
-          <span className="brand-text">
-            OPTI<span>CLEAN</span> <em>AI</em>
-          </span>
+          <span className="brand-text">AIBox</span>
         </NavLink>
       </div>
 

@@ -30,7 +30,7 @@ type Props = {
  */
 export function WarehouseEmbed({
   height = 'calc(100vh - var(--topbar-h))',
-  title = 'Bodega visual OPTICLEAN',
+  title = 'Bodega visual AIBox',
   focusLoc,
   mode = 'plan',
   compact = false,

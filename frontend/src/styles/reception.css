@@ -49,6 +49,42 @@
   gap: 14px 14px;
 }
 
+.reception-form .rec-origin-fields {
+  align-items: start;
+}
+
+.reception-form .rec-origin-fields .field {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 6px;
+  min-height: 100%;
+}
+
+.reception-form .rec-origin-fields .field small {
+  margin-top: 2px;
+  line-height: 1.4;
+  min-height: 2.8em;
+}
+
+.rec-supplier-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rec-supplier-row > .select,
+.rec-supplier-row > div:has(> select) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rec-supplier-row .btn {
+  flex: 0 0 auto;
+  align-self: stretch;
+  min-height: 42px;
+}
+
 .reception-form .field {
   display: grid;
   gap: 6px;

@@ -16,9 +16,7 @@ export function HomePage({ state, user }: { state: AppState; user: AuthUser }) {
       <header className="brand-bar">
         <Logo />
         <div>
-          <strong>
-            OPTI<span>CLEAN</span> <em>AI</em>
-          </strong>
+          <strong>AIBox</strong>
           <small>Operación móvil</small>
         </div>
         <button

@@ -49,6 +49,8 @@ export type Product = {
   ivaRate?: number;
   /** Recibir siempre a inspección de calidad. */
   inspectOnReceipt?: boolean;
+  /** Debe almacenarse solo en cámara fría. */
+  requiresCold?: boolean;
   attributes?: ProductAttribute[];
   presentations?: string[];
 };
@@ -87,6 +89,18 @@ export type LocationFace = 'D' | 'T';
 
 export type RackPosition = { rackId: string; column: number; row: number };
 
+export type ClimateZone = 'ambient' | 'cold';
+
+/** Cámara fría opcional dentro de la misma bodega (racks aparte). */
+export type ColdChamberLayout = {
+  enabled: boolean;
+  rackCount: number;
+  levels: number;
+  positionsPerLevel: number;
+  capacityPerCell: number;
+  depthFaces?: 1 | 2;
+};
+
 export type WarehouseLayout = {
   rackCount: number;
   levels: number;
@@ -96,6 +110,8 @@ export type WarehouseLayout = {
   /** Litros útiles por casilla (vacío = sin límite por volumen). */
   cellVolumeL?: number;
   rackPositions?: RackPosition[];
+  /** Zona de frío separada; desactivada = solo ambiente. */
+  cold?: ColdChamberLayout;
 };
 
 export type WarehouseSite = {
@@ -533,6 +549,7 @@ export type Location = {
   volumeL?: number;
   category: string;
   face?: LocationFace;
+  climate?: ClimateZone;
 };
 
 export type Rack = {
@@ -541,6 +558,7 @@ export type Rack = {
   category: string;
   x: number;
   y: number;
+  climate?: ClimateZone;
 };
 
 export type Bundle = {

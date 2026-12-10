@@ -36,12 +36,10 @@ export function ForgotPasswordPage() {
       <aside className="login-aside">
         <div className="login-brand">
           <Logo />
-          <span>
-            OPTI<span>CLEAN</span> <em>AI</em>
-          </span>
+          <span>AIBox</span>
         </div>
         <p className="login-lead">Recupera el acceso a tu cuenta de operación.</p>
-        <p className="login-foot">innovamf.com · Auth</p>
+        <p className="login-foot">AIBox · Auth</p>
       </aside>
       <div className="login-panel">
         <motion.form

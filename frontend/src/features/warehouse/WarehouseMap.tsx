@@ -1,7 +1,7 @@
-import type { AppState, Location, WarehouseLayout } from '../../shared/types';
+import type { AppState, ClimateZone, Location, WarehouseLayout } from '../../shared/types';
 import { qtyAt, scopedLots } from '../../shared/lib/inventory';
 import { locationsForRack } from '../../shared/lib/warehouseLayout';
-import { rackPositions } from '../../shared/lib/rackPositioning';
+import { normalizeRackPositions, rackPositions } from '../../shared/lib/rackPositioning';
 import { WarehouseMapFront } from './WarehouseMapFront';
 import { WarehouseMapIso } from './WarehouseMapIso';
 
@@ -9,8 +9,11 @@ export type MapMode = '3d' | 'plan' | 'front';
 
 type Props = {
   state: AppState;
-  racks: { id: string; x: number; y: number; name: string; category?: string }[];
+  racks: { id: string; x: number; y: number; name: string; category?: string; climate?: ClimateZone }[];
   layout: WarehouseLayout;
+  /** Layout efectivo de la zona visible (ambiente o frío). */
+  zoneLayout?: WarehouseLayout;
+  climate?: ClimateZone;
   locations: Location[];
   mode: MapMode;
   selectedLoc: string;
@@ -23,10 +26,22 @@ type Props = {
   onSelectRack: (rack: string) => void;
 };
 
+function zoneRackPositions(racks: Props['racks'], layout: WarehouseLayout, climate: ClimateZone) {
+  if (climate === 'ambient') return rackPositions(layout);
+  const local = normalizeRackPositions(racks.length, undefined);
+  return racks.map((rack, index) => ({
+    rackId: rack.id,
+    column: local[index]?.column ?? index % 2,
+    row: local[index]?.row ?? Math.floor(index / 2),
+  }));
+}
+
 export function WarehouseMap({
   state,
   racks,
   layout,
+  zoneLayout,
+  climate = 'ambient',
   locations,
   mode,
   selectedLoc,
@@ -38,6 +53,7 @@ export function WarehouseMap({
   onSelect,
   onSelectRack,
 }: Props) {
+  const activeLayout = zoneLayout ?? layout;
   const query = warehouseSearch.trim().toLowerCase();
   const matching = query
     ? state.products
@@ -52,9 +68,10 @@ export function WarehouseMap({
 
   const cellColor = (id: string) => {
     const q = qtyAt(state, id);
-    if (id === selectedLoc) return '#1795f5';
+    if (id === selectedLoc) return climate === 'cold' ? '#0ea5e9' : '#1795f5';
     if (query && !matchesLoc(id)) return q ? '#e6edf3' : '#f4f7fa';
     if (pickLocs.has(id) || matchesLoc(id)) return '#64c6b5';
+    if (climate === 'cold') return q ? (q > 44 ? '#7dd3fc' : '#bae6fd') : '#f0f9ff';
     return q ? (q > 44 ? '#89b9dc' : '#bed8eb') : '#f6f9fc';
   };
 
@@ -63,7 +80,8 @@ export function WarehouseMap({
       <WarehouseMapIso
         state={state}
         racks={racks}
-        layout={layout}
+        layout={activeLayout}
+        climate={climate}
         locations={locations}
         selectedLoc={selectedLoc}
         level={level}
@@ -84,7 +102,7 @@ export function WarehouseMap({
       <WarehouseMapFront
         state={state}
         rack={r}
-        layout={layout}
+        layout={activeLayout}
         locations={locations}
         selectedLoc={selectedLoc}
         filterLevel={level}
@@ -94,14 +112,14 @@ export function WarehouseMap({
     );
   }
 
-  const positions = rackPositions(layout);
+  const positions = zoneRackPositions(racks, layout, climate);
   const columns = Math.max(1, ...positions.map((position) => position.column + 1));
   const rows = Math.max(1, ...positions.map((position) => position.row + 1));
   const cellWidth = 42;
-  const cellHeight = layout.depthFaces === 2 ? 10 : 18;
-  const levelHeight = layout.depthFaces === 2 ? 24 : 22;
-  const rackWidth = layout.positionsPerLevel * 46 - 4;
-  const rackHeight = layout.levels * levelHeight;
+  const cellHeight = activeLayout.depthFaces === 2 ? 10 : 18;
+  const levelHeight = activeLayout.depthFaces === 2 ? 24 : 22;
+  const rackWidth = activeLayout.positionsPerLevel * 46 - 4;
+  const rackHeight = activeLayout.levels * levelHeight;
   const rowStride = rackHeight + 38;
   const aisleWidth = 80;
   const floorWidth = Math.max(600, columns * rackWidth + (columns - 1) * aisleWidth + 80);
@@ -111,18 +129,20 @@ export function WarehouseMap({
   const startX = (viewWidth - columns * rackWidth - (columns - 1) * aisleWidth) / 2;
   const aisleX = startX + rackWidth + aisleWidth / 2;
   const receptionY = 80 + rows * rowStride;
+  const zoneLabel = climate === 'cold' ? 'CÁMARA FRÍA' : 'RECEPCIÓN / DESPACHO';
+  const zoneSub = climate === 'cold' ? 'Zona refrigerada' : 'Acceso a la bodega';
 
   return (
-    <svg viewBox={`0 0 ${viewWidth} ${viewHeight}`} role="group" aria-label="Plano de bodega">
+    <svg viewBox={`0 0 ${viewWidth} ${viewHeight}`} role="group" aria-label={climate === 'cold' ? 'Plano cámara fría' : 'Plano de bodega'}>
       <defs>
         <pattern id="planGrid" width="25" height="25" patternUnits="userSpaceOnUse">
-          <path d="M25 0H0V25" fill="none" stroke="#eaf0f6" strokeWidth="0.6" />
+          <path d="M25 0H0V25" fill="none" stroke={climate === 'cold' ? '#e0f2fe' : '#eaf0f6'} strokeWidth="0.6" />
         </pattern>
       </defs>
-      <rect x={40} y={40} width={floorWidth} height={floorHeight} rx={8} fill="url(#planGrid)" stroke="#d5e1eb" strokeWidth={2} />
+      <rect x={40} y={40} width={floorWidth} height={floorHeight} rx={8} fill="url(#planGrid)" stroke={climate === 'cold' ? '#bae6fd' : '#d5e1eb'} strokeWidth={2} />
       {columns > 1 ? (
         <>
-          <path d={`M${aisleX} 52V${receptionY}`} stroke="#e2edf5" strokeWidth={54} />
+          <path d={`M${aisleX} 52V${receptionY}`} stroke={climate === 'cold' ? '#e0f2fe' : '#e2edf5'} strokeWidth={54} />
           <text x={aisleX + 4} y={(receptionY + 52) / 2} textAnchor="middle" transform={`rotate(90 ${aisleX + 4} ${(receptionY + 52) / 2})`} fill="#7795ad" fontSize={9} letterSpacing={2}>
             PASILLO PRINCIPAL
           </text>
@@ -140,7 +160,7 @@ export function WarehouseMap({
             </text>
             {rackLocs.map((cell) => {
               const id = cell.id;
-              const rowFromTop = layout.levels - cell.level;
+              const rowFromTop = activeLayout.levels - cell.level;
               const faceRow = cell.face === 'T' ? 1 : 0;
               return (
                 <rect
@@ -173,12 +193,12 @@ export function WarehouseMap({
           </g>
         );
       })}
-      <rect x={viewWidth / 2 - 95} y={receptionY} width={190} height={48} rx={5} fill="#e8f2fd" stroke="#cddff2" />
+      <rect x={viewWidth / 2 - 95} y={receptionY} width={190} height={48} rx={5} fill={climate === 'cold' ? '#e0f2fe' : '#e8f2fd'} stroke={climate === 'cold' ? '#7dd3fc' : '#cddff2'} />
       <text x={viewWidth / 2} y={receptionY + 21} textAnchor="middle" fontSize={10} fill="#7298b8">
-        RECEPCIÓN / DESPACHO
+        {zoneLabel}
       </text>
       <text x={viewWidth / 2} y={receptionY + 36} textAnchor="middle" fontSize={8} fill="#9ab2c5">
-        Acceso a la bodega
+        {zoneSub}
       </text>
     </svg>
   );
